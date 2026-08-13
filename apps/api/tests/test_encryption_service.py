@@ -216,3 +216,66 @@ class TestRotation:
         monkeypatch.setenv("ENCRYPTION_KEYS", f"1:{OLD_KEY},2:{NEW_KEY}")
         monkeypatch.delenv("ENCRYPTION_ACTIVE_KEY_VERSION", raising=False)
         assert key_version_of(encrypt_token("token")) == 2
+
+
+class TestMalformedKeyConfiguration:
+    """Config guards on ENCRYPTION_KEYS / ENCRYPTION_ACTIVE_KEY_VERSION (ADR-044).
+
+    These run at *boot*, and getting them wrong is the one irreversible mistake
+    this module allows: a typo that silently drops a key version makes every
+    token wrapped with it permanently undecryptable. Each test below asserts the
+    module refuses to proceed rather than quietly parsing a partial key set.
+    """
+
+    def test_entry_with_no_secret_is_rejected(self, monkeypatch):
+        """`"2:"` must fail loudly, not register version 2 with an empty secret."""
+        monkeypatch.setenv("ENCRYPTION_KEYS", "1:abcdefghijklmnopqrstuvwxyz123456,2:")
+        with pytest.raises(EncryptionError, match="malformed"):
+            encrypt_token("anything")
+
+    def test_non_numeric_version_is_rejected(self, monkeypatch):
+        """`"v2:secret"` must fail rather than silently skipping that key."""
+        monkeypatch.setenv("ENCRYPTION_KEYS", "v2:abcdefghijklmnopqrstuvwxyz123456")
+        with pytest.raises(EncryptionError, match="non-numeric version"):
+            encrypt_token("anything")
+
+    def test_non_integer_active_version_is_rejected(self, monkeypatch):
+        """A non-integer active version must not fall back to an arbitrary key."""
+        monkeypatch.setenv("ENCRYPTION_KEYS", "1:abcdefghijklmnopqrstuvwxyz123456")
+        monkeypatch.setenv("ENCRYPTION_ACTIVE_KEY_VERSION", "latest")
+        with pytest.raises(EncryptionError, match="must be an integer"):
+            encrypt_token("anything")
+
+
+class TestUnrecognisedStoredFormats:
+    """`_parse` guards against values that aren't Nexarch ciphertext at all.
+
+    Reached when a column holds something unexpected — a partially-run
+    migration, a hand-edited row, or a restore from an environment with a
+    different key (the failure restore_db.sh warns about). The requirement is a
+    typed EncryptionError, never an IndexError or a silent wrong answer.
+    """
+
+    def test_bad_version_prefix_is_rejected(self, monkeypatch):
+        monkeypatch.setenv("ENCRYPTION_KMS_KEY_ID", "abcdefghijklmnopqrstuvwxyz123456")
+        with pytest.raises(EncryptionError):
+            key_version_of("vX.d29ybGQ=.aGVsbG8=")
+
+    def test_key_version_of_rejects_a_non_token(self, monkeypatch):
+        monkeypatch.setenv("ENCRYPTION_KMS_KEY_ID", "abcdefghijklmnopqrstuvwxyz123456")
+        with pytest.raises(EncryptionError, match="Not a recognised"):
+            key_version_of("this is not a token")
+
+    def test_rewrap_rejects_tampered_ciphertext(self, monkeypatch):
+        """Protects the re-wrap guard the rotation script depends on.
+
+        `rewrap_token` never decrypts the token itself, so without this branch a
+        corrupted row would be re-wrapped and *look* rotated while its payload
+        stayed garbage — the rotation reporting a success it didn't achieve.
+        """
+        monkeypatch.setenv("ENCRYPTION_KMS_KEY_ID", "abcdefghijklmnopqrstuvwxyz123456")
+        stored = encrypt_token("broker-access-token")
+        version, wrapped, ciphertext = stored.split(".")
+        tampered = f"{version}.{wrapped[:-4]}AAAA.{ciphertext}"
+        with pytest.raises(EncryptionError, match="invalid or tampered"):
+            rewrap_token(tampered, to_version=1)
