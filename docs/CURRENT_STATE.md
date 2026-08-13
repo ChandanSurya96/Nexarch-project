@@ -77,10 +77,14 @@ Launch readiness ██████░░░░  65%
 | Broker adapters | **1 — Upstox only** |
 | Health endpoints | `/health`, `/health/ready`, `/health/sync` |
 
-**The test suite requires a live Postgres and Redis.** Without them, 61 tests
-fail with `TypeError: 'NoneType' object is not subscriptable` — a Redis
-connection timeout surfacing as an application-shaped error. Run
-`docker compose up -d` first. See [OPERATIONAL_GOTCHAS.md](./OPERATIONAL_GOTCHAS.md).
+**The test suite requires a live Redis. Postgres is optional.** Corrected
+2026-08-13 by reading `TestingConfig` rather than inheriting the claim: tests
+use SQLite in-memory unless `TEST_DATABASE_URL` is set (CI sets it), but
+`redis_client` is not faked globally and refresh-token issuance writes to it on
+every login. Without Redis, 61 tests failed as
+`TypeError: 'NoneType' object is not subscriptable`. A `pytest_configure`
+preflight in `tests/conftest.py` now fails in milliseconds with the fix instead.
+Run `docker compose up -d` first. See [OPERATIONAL_GOTCHAS.md](./OPERATIONAL_GOTCHAS.md).
 
 ## Frontend status
 

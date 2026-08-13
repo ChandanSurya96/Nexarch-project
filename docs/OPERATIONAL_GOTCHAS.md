@@ -1,6 +1,6 @@
 # Operational Gotchas
 
-**Last verified: 2026-08-04**
+**Last verified: 2026-08-13**
 
 **Purpose:** the traps in this repository that have actually cost time — each
 one either observed directly or reproduced during an audit. This document owns
@@ -118,26 +118,36 @@ config file, decided deliberately — not an ad-hoc `npx` invocation.
 
 ## Running the backend
 
-### The test suite needs Postgres and Redis running
+### The test suite needs Redis running (Postgres only when TEST_DATABASE_URL is set)
 
-**What goes wrong.** **61 of 326 tests fail** with
-`TypeError: 'NoneType' object is not subscriptable` — which reads as 61 real
-application bugs. The actual cause is several frames down:
-`redis.exceptions.TimeoutError: Timeout connecting to server`.
+**What went wrong, before 2026-08-13.** **61 tests failed** with
+`TypeError: 'NoneType' object is not subscriptable` — reading as 61 real
+application bugs. The actual cause was several frames down:
+`redis.exceptions.ConnectionError`.
 
-**Why.** Tests exercise the real refresh-token and rate-limit paths, which are
-genuinely Redis-backed. A login that can't write its token family returns an
-error body, and the test subscripts `resp.get_json()["data"]` on `None`.
+**Why.** `redis_client` is not faked in the shared fixtures, and
+`refresh_token_service.issue_new_family` writes to it on every successful login.
+A login that can't write its token family returns an error body, and the test
+subscripts `resp.get_json()["data"]` on `None`.
 
-**Do instead.**
+**Postgres is *not* required.** `TestingConfig` uses SQLite in-memory unless
+`TEST_DATABASE_URL` is set — CI sets it, local runs generally don't. This
+document previously said both were required; that was wrong about Postgres and
+is corrected here.
 
-```bash
-docker compose up -d
+**Now.** A `pytest_configure` preflight in `tests/conftest.py` TCP-checks Redis
+(and Postgres only when `TEST_DATABASE_URL` is set) before any test runs, and
+aborts in milliseconds:
+
+```
+ERROR: Test infrastructure is not reachable:
+  - Redis at redis://localhost:6399/0
+Start it with:  docker compose up -d
 ```
 
-Verified both ways on 2026-08-04: Docker down → 61 failures; Docker up →
-**326 passed**. If you see a wave of `NoneType` errors, check Docker before
-reading a single line of application code.
+**Do instead.** `docker compose up -d`. Verified both directions on 2026-08-13:
+healthy → preflight invisible, **338 passed**; Redis pointed at a dead port →
+immediate abort with the message above, zero misleading failures.
 
 ### The test suite needs `apps/api/.env`
 

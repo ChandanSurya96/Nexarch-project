@@ -1,8 +1,28 @@
 """pytest fixtures shared across all test modules.
 
-The test suite uses SQLite in-memory so no external database is required to
-run tests locally. The production DATABASE_URL (Postgres) is unchanged.
+**What this suite actually needs to run** — verified 2026-08-13 by reading the
+config rather than inheriting the claim:
+
+* **Redis: required.** `app/extensions.py`'s `redis_client` wrapper is *not*
+  faked globally, and `refresh_token_service.issue_new_family` writes to it on
+  every successful login. Individual modules fake it; the shared fixtures do
+  not. Without Redis, 61 tests fail as
+  `TypeError: 'NoneType' object is not subscriptable` — a connection timeout
+  surfacing several frames away as an application-shaped error.
+* **Postgres: optional.** `TestingConfig` uses SQLite in-memory unless
+  `TEST_DATABASE_URL` is set (CI sets it, so CI needs Postgres).
+* **flask-limiter storage: neither.** `RATELIMIT_STORAGE_URI` is `memory://`
+  in tests, independent of the `redis_client` wrapper above.
+
+This module's docstring previously said "no external database is required to
+run tests locally". That is true of the *database* and false overall, which is
+why the Redis dependency kept being rediscovered the hard way. `pytest_configure`
+below now states it in one line instead.
 """
+
+import os
+import socket
+from urllib.parse import urlparse
 
 import pytest
 from sqlalchemy import event
@@ -11,6 +31,61 @@ from sqlalchemy.orm import scoped_session, sessionmaker
 from app import create_app
 from app.extensions import db as _db
 from app.extensions import limiter as _limiter
+
+
+def _tcp_reachable(url: str, default_port: int, timeout: float = 2.0) -> bool:
+    """Can we open a TCP connection to this URL's host:port?
+
+    Deliberately a socket check, not a protocol handshake: this answers "is the
+    service listening" and nothing else. Anything richer risks the preflight
+    failing for an application reason and masking the real error — the failure
+    mode this exists to remove.
+    """
+    parsed = urlparse(url)
+    host = parsed.hostname or "localhost"
+    port = parsed.port or default_port
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def pytest_configure(config):
+    """Fail fast, once, when the infrastructure the suite needs is not running.
+
+    Without this, a stopped Redis produces 61 failures whose tracebacks point at
+    application code, and the suite takes minutes to tell you something a socket
+    check answers in milliseconds. That has already cost a debugging detour and
+    corrupted one coverage measurement (docs/TECHNICAL_DEBT.md B4).
+
+    Scope is deliberately narrow — connectivity only, checked before any test
+    runs. It cannot hide a genuine application failure because it never touches
+    application code, and it never starts or restarts anything: reporting the
+    problem is this hook's whole job.
+    """
+    missing: list[str] = []
+
+    redis_url = os.environ.get("REDIS_URL", "redis://localhost:6379/0")
+    if not _tcp_reachable(redis_url, 6379):
+        missing.append(f"Redis at {redis_url}")
+
+    # Only when tests are pointed at a real database. The default is SQLite
+    # in-memory, which needs nothing listening.
+    test_db_url = os.environ.get("TEST_DATABASE_URL")
+    if test_db_url and not _tcp_reachable(test_db_url, 5432):
+        missing.append(f"Postgres at {test_db_url}")
+
+    if missing:
+        raise pytest.UsageError(
+            "Test infrastructure is not reachable:\n"
+            + "".join(f"  - {m}\n" for m in missing)
+            + "\nStart it with:  docker compose up -d\n"
+            "(from the repository root, then re-run pytest)\n\n"
+            "Redis is required because refresh-token issuance writes to it on "
+            "every login. Postgres is only required when TEST_DATABASE_URL is "
+            "set; the default is SQLite in-memory."
+        )
 
 
 @pytest.fixture(scope="session")

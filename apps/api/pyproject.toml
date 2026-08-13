@@ -25,3 +25,30 @@ testpaths = ["tests"]
 python_files = ["test_*.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]
+
+# Coverage is opt-in (`pytest --cov=app`) rather than always-on: it roughly
+# doubles suite runtime, and the plain suite is what runs in a tight edit loop.
+# The reproducible invocation lives in docs/development-guide.md.
+[tool.coverage.run]
+source = ["app"]
+branch = true
+omit = [
+    # Alembic environment and versioned migrations. Migrations are verified by
+    # running them (upgrade to head against real Postgres in CI), not by
+    # importing them — line coverage here would measure nothing useful.
+    "app/../migrations/*",
+]
+
+[tool.coverage.report]
+# Exclusions are declared, not hidden. Each line below is a category the
+# baseline in docs/development-guide.md accounts for explicitly, so a reader
+# can tell "not covered" apart from "cannot be covered here".
+exclude_also = [
+    # Defensive branches for conditions the suite cannot construct.
+    "raise NotImplementedError",
+    "if TYPE_CHECKING:",
+    # `if __name__ == "__main__"` blocks in scripts.
+    "if __name__ == .__main__.:",
+]
+show_missing = true
+skip_covered = false
