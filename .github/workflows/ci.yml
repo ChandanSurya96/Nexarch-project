@@ -24,7 +24,7 @@ concurrency:
 jobs:
   backend:
     name: Backend (lint, migrate, test)
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: apps/api
@@ -94,7 +94,7 @@ jobs:
 
   frontend:
     name: Frontend (lint, typecheck, test, build)
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: apps/web
