@@ -22,6 +22,24 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  secrets:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      # fetch-depth: 0 so gitleaks scans full history, not just the tip. A
+      # credential committed three commits ago and "removed" in the next one is
+      # still in the objects and still published — scanning only HEAD would
+      # report clean on exactly the case that matters most.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Scan for committed secrets
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_CONFIG: .gitleaks.toml
+
   backend:
     name: Backend (lint, migrate, test)
     runs-on: ubuntu-latest

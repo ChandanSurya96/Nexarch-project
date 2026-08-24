@@ -1,0 +1,45 @@
+# Gitleaks configuration for Nexarch.
+#
+# Why this exists: Nexarch custodies broker OAuth tokens, a JWT signing secret,
+# and an encryption master key. A single one of those reaching a public
+# repository is unrecoverable — you cannot un-publish a credential, you can
+# only rotate it and disclose. docs/security.md has said "never commit an
+# actual .env" since Phase 0; this is the first thing that enforces it.
+
+[extend]
+# Start from gitleaks' maintained rule set rather than hand-rolling patterns.
+useDefault = true
+
+[allowlist]
+description = "Documented placeholders that are not credentials"
+
+# Paths that hold no secrets by definition. Kept deliberately narrow: this is
+# a path *hint*, and the regexes below still have to match, so a real secret
+# pasted into .env.example is NOT silently allowed through.
+paths = [
+  '''\.gitleaks\.toml$''',
+]
+
+# Allowlist by VALUE, not by file. Allowlisting the whole .env.example path
+# would mean a real credential pasted there sails past the scan — which is
+# exactly the mistake this tool exists to catch. Matching the placeholder
+# strings instead keeps detection live in the file most likely to receive an
+# accidental paste.
+regexes = [
+  # The local-development Postgres DSN. Username and password are both the
+  # literal string "nexarch" and the host is localhost — this is the value in
+  # docker-compose.yml, not a credential.
+  '''postgresql://nexarch:nexarch@localhost:5432/nexarch''',
+  # Local Redis, no auth.
+  '''redis://localhost:6379''',
+  # Self-describing placeholders. Each is an instruction to the reader, not a
+  # value: if any of these ever appears in a real environment, config
+  # validation (ADR-039) refuses to boot production anyway.
+  '''change-me-to-a-long-random-string''',
+  '''change-me''',
+  '''your-[a-z-]+-here''',
+  # Test-only constants. TestingConfig's fallback secret and the fixture
+  # values used by the suite — all non-production by construction.
+  '''test-only-secret-not-for-production''',
+  '''preflight-only-not-a-real-(secret|key)-[0-9]+''',
+]

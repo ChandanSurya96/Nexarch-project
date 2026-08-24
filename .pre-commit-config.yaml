@@ -1,0 +1,64 @@
+# Pre-commit hooks for Nexarch (ADR-051).
+#
+# Deliberately minimal. This is a *foundation*, not a full gate: it runs the
+# checks that are fast, deterministic, and already the project's standard.
+# The full suite stays in CI, because a hook that takes two minutes is a hook
+# developers disable.
+#
+# Install once per clone:
+#     pip install pre-commit && pre-commit install
+#
+# Not installing it is survivable — CI runs the same checks. The value is
+# catching them in seconds instead of after a push.
+
+repos:
+  # ── Secrets ───────────────────────────────────────────────────────────────
+  # First, because it is the only check here whose failure is unrecoverable.
+  # Lint can be fixed in the next commit; a published credential cannot be
+  # unpublished, only rotated and disclosed.
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.21.2
+    hooks:
+      - id: gitleaks
+
+  # ── Backend format and lint ───────────────────────────────────────────────
+  # Pinned to the exact versions in apps/api/requirements.txt so a hook and a
+  # CI run can never disagree about what "formatted" means.
+  #
+  # `files:` scopes these to apps/api. That is load-bearing, not tidiness:
+  # black resolves its config from the common parent of the paths it is given,
+  # and apps/api/pyproject.toml is the only pyproject in the repo. Handing it a
+  # path outside apps/api silently reformats at line-length 88 instead of 100,
+  # and the round trip is lossy. This has cost 68 files once already — see
+  # docs/OPERATIONAL_GOTCHAS.md.
+  - repo: https://github.com/psf/black
+    rev: 24.10.0
+    hooks:
+      - id: black
+        files: ^apps/api/
+        args: [--config, apps/api/pyproject.toml]
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.8.6
+    hooks:
+      - id: ruff
+        files: ^apps/api/
+
+  # ── Generic hygiene ───────────────────────────────────────────────────────
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      # Catches a committed .env, a large accidental artifact, or a merge
+      # conflict marker that made it into a file.
+      - id: check-added-large-files
+        args: [--maxkb=1024]
+      - id: check-merge-conflict
+      - id: detect-private-key
+      # YAML correctness matters more than usual here: a malformed workflow
+      # file does not fail loudly, it just stops running CI.
+      - id: check-yaml
+        files: ^\.github/
+
+# The frontend is deliberately absent. apps/web is a git submodule with its own
+# repository and its own toolchain; hooks for it belong in that repo, not this
+# one, and `next lint` needs node_modules the parent clone does not have.
