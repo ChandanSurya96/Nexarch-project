@@ -18,6 +18,7 @@ Stack: Next.js + TypeScript + Tailwind (frontend) · Flask + SQLAlchemy + Postgr
 | How does the system fit together? | [docs/architecture.md](docs/architecture.md) |
 | What's already known to be broken or owed? | [docs/TECHNICAL_DEBT.md](docs/TECHNICAL_DEBT.md) |
 | What trap is about to cost me an hour? | [docs/OPERATIONAL_GOTCHAS.md](docs/OPERATIONAL_GOTCHAS.md) |
+| What must I check before touching auth, tokens or secrets? | [docs/SECURITY-CHECKLIST.md](docs/SECURITY-CHECKLIST.md) |
 | Everything else | [docs/README.md](docs/README.md) indexes all of it |
 
 ## Non-negotiable rules
@@ -108,7 +109,8 @@ Each of these has cost real time. Full explanations in docs/OPERATIONAL_GOTCHAS.
 - **Start Docker before running backend tests.** Without Postgres and Redis, 61 tests fail as `TypeError: 'NoneType' object is not subscriptable`, which reads as application bugs.
 - **`apps/api/.env` must exist** or pytest aborts during collection with a SQLAlchemy URL error. It's gitignored, so a fresh clone has none.
 - **Use the venv interpreter by path** (`./venv/Scripts/python.exe -m pytest`); `source venv/Scripts/activate` has silently failed to switch interpreters here.
-- **Never commit a real secret.** `.env.example` holds placeholders only. Secrets live in GitHub/Railway/Vercel secret stores. Don't paste real values into a chat, ticket, or log.
+- **Never commit a real secret.** `.env.example` holds placeholders only. Secrets live in GitHub/Railway/Vercel secret stores. Don't paste real values into a chat, ticket, or log. **gitleaks enforces this** — in CI on every PR (full history), and locally via pre-commit. The allowlist matches placeholder *values*, not file paths, so a real credential pasted into `.env.example` is still caught.
+- **Install the hooks once per clone:** `pip install pre-commit && pre-commit install`. They run gitleaks, then `black`/`ruff` scoped to `apps/api/`, in a few seconds. Not installing them is survivable — CI runs the same checks — but you'll find out after pushing instead of before. (ADR-051)
 
 ## Commands
 

@@ -142,14 +142,29 @@ Verified from the run history:
 | 2026-08-02 | `blacksmith-migration-3434be4` (PR #12) | cancelled after 24h |
 | 2026-08-02 | `feature/design-system-and-landing-page` (PR #13) | cancelled after 10h36m |
 
+**Root cause found and fixed 2026-08-24 — this section previously recorded a
+wrong diagnosis, corrected here.**
+
 Every run since 2026-07-31 sat **queued** until it was cancelled — no job ever
-started, so nothing failed on code. `origin/main` now targets
-`blacksmith-4vcpu-ubuntu-2404` runners (merged via PRs #11 and #12); PR #13's
-branch predates that and still targets `ubuntu-latest`, and it hung too. Since
-*both* runner labels hang, the cause is more likely account-level (runner
-provisioning, billing, or Actions quota) than the workflow files, but that is
-**inference, not verification** — it can only be confirmed from the GitHub
-account, which is the founder's.
+started, so nothing failed on code. PRs #11 and #12 migrated every `runs-on` to
+`blacksmith-4vcpu-ubuntu-2404`, but **no runner carrying that label is
+registered**: `GET /actions/runners` returns `total_count: 0`, and the queued
+jobs report `runner_name: ""`. Nothing could ever pick them up.
+
+This document previously argued the cause was "more likely account-level
+(runner provisioning, billing, or Actions quota)", reasoning that PR #13's
+branch still targeted `ubuntu-latest` and hung too. **That reasoning was
+wrong.** For `pull_request` events GitHub runs the workflow from the *merge* of
+base and head, and since #13 never touched `.github/`, main's Blacksmith version
+always won — `ubuntu-latest` was never actually tried.
+
+[PR #14](https://github.com/ChandanSurya96/Nexarch-project/pull/14) reverts
+`ci.yml` and `deploy.yml` to `ubuntu-latest` and **passes**: Backend 1m47s,
+Frontend 1m14s, `runner_name: "GitHub Actions 1000000012"`. First green run
+since 2026-07-31. Merging it restores CI for the whole repository.
+
+Re-adopting Blacksmith later means connecting the runner service **first**,
+then changing the labels back — in that order.
 
 **Impact:** PR #13 cannot be merged on a green check, and the guarantee Phase
 2.5 Slice 4 existed to establish — that `main` is always verified against real

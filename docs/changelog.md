@@ -10,6 +10,64 @@ Nothing pending beyond what's logged below — this section stays as the running
 
 ---
 
+## [2026-08-24] — Engineering baseline: CI restored, secret scanning, pre-commit
+
+Process and security infrastructure. No application code changed.
+
+### Fixed
+- **CI had not produced a passing run since 2026-07-31.** Root cause found via
+  the Actions API rather than inferred: every job requested
+  `blacksmith-4vcpu-ubuntu-2404`, and `GET /actions/runners` returns
+  `total_count: 0` — no runner carrying that label is registered, so the jobs
+  queued until a 24h timeout cancelled them. `runner_name: ""` on every run
+  confirms they were never assigned. PRs #11/#12 migrated every `runs-on` to
+  Blacksmith, but the runner service was evidently never connected to the
+  account. Reverted `ci.yml` and `deploy.yml` to `ubuntu-latest`
+  ([PR #14](https://github.com/ChandanSurya96/Nexarch-project/pull/14)), which
+  **passes** — Backend 1m47s, Frontend 1m14s.
+
+  This also corrected a **wrong diagnosis** that had been recorded in
+  `CURRENT_STATE.md`: that document argued the cause was probably account-level
+  (billing or quota), reasoning that PR #13's branch targeted `ubuntu-latest`
+  and hung too. For `pull_request` events GitHub runs the workflow from the
+  *merge* of base and head, so main's Blacksmith version always won —
+  `ubuntu-latest` was never actually tried.
+
+### Added
+- **Secret scanning.** `.gitleaks.toml` extending the maintained default rules,
+  wired into CI as a `secrets` job with `fetch-depth: 0` — full history, since a
+  credential committed three commits ago and "removed" in the next one is still
+  in the objects and still published. The allowlist matches placeholder *values*
+  rather than file paths: allowlisting `.env.example` wholesale would let a real
+  credential pasted there pass unexamined. Validated against real history — 29
+  commits scanned, no leaks, no false positives on the local Postgres DSN or the
+  `change-me-to-a-long-random-string` placeholder.
+- **Pre-commit hooks** (ADR-051) — gitleaks first, then `black`/`ruff` scoped to
+  `apps/api/`, then generic hygiene. Deliberately a floor rather than a full
+  gate: a hook that takes two minutes is a hook developers disable, and CI
+  remains the actual enforcement point. Verified in both directions — engages on
+  backend Python and rewrites nothing, correctly skips when handed only config.
+- **`docs/SECURITY-CHECKLIST.md`** — the per-change counterpart to
+  `security.md`'s standing posture. Sectioned by what a diff touches (auth,
+  broker tokens, authorization, config, product copy) so it stays finishable.
+- **`.github/pull_request_template.md`** — verification, security, and
+  fresh-context review prompts, plus an explicit "anything not done" section.
+- **ADR-051** for the pre-commit decision, including why no coverage threshold
+  is included yet: the 93% backend figure is SQLite-measured while CI runs
+  Postgres, so gating on it would fail runs for a measurement difference and
+  train people to ignore the gate.
+
+### Notes
+- `graphify-out/` and Celery beat scheduler state are now gitignored — both are
+  regenerated build artifacts (the former ~7.5 MB).
+- Derived from an audit of [ECC](https://github.com/affaan-m/ECC) as an
+  engineering-process reference. Adopted: secret scanning, mechanical
+  pre-commit gates. Explicitly **not** adopted: its 286 skills, 68 agents,
+  multi-harness configs, and instinct-based learning system — Nexarch's ADR log
+  and gotchas file already cover that ground in a form fitted to this project.
+
+---
+
 ## [2026-08-04] — Documentation architecture audit
 
 No code changed. The documentation set was restructured so that volatile state lives in one place, and every reality-dependent claim was re-verified against the implementation. Five statements turned out to be false and are corrected below — three of them had been wrong for months.

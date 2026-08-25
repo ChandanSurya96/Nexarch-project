@@ -62,3 +62,9 @@ docker-compose.override.yml
 celerybeat-schedule
 celerybeat-schedule-*
 celerybeat.pid
+
+# ─── graphify ─────────────────────────────────────────────────────────────────
+# Knowledge-graph build output (graph.html ~2 MB, graph.json ~3 MB), regenerated
+# from the corpus by `/graphify`. Generated artifacts, not source — committing
+# them would bloat the repo permanently and conflict on every rebuild.
+graphify-out/
