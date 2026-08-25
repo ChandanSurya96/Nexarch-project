@@ -57,3 +57,14 @@ docker-compose.override.yml
 
 # ─── Alembic ──────────────────────────────────────────────────────────────────
 # Don't ignore migrations/ — they must be tracked
+
+# Celery Beat schedule database (created at runtime by `celery beat`)
+celerybeat-schedule
+celerybeat-schedule-*
+celerybeat.pid
+
+# ─── graphify ─────────────────────────────────────────────────────────────────
+# Knowledge-graph build output (graph.html ~2 MB, graph.json ~3 MB), regenerated
+# from the corpus by `/graphify`. Generated artifacts, not source — committing
+# them would bloat the repo permanently and conflict on every rebuild.
+graphify-out/
