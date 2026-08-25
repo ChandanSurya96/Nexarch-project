@@ -57,3 +57,12 @@ docker-compose.override.yml
 
 # ─── Alembic ──────────────────────────────────────────────────────────────────
 # Don't ignore migrations/ — they must be tracked
+
+# ─── Celery Beat ──────────────────────────────────────────────────────────────
+# Runtime scheduler state written by `celery beat` (the shelve DB and its
+# SQLite sidecars). Machine-local and regenerated on every run — committing it
+# would replay one developer's last-run-at timestamps onto everyone else's
+# scheduler and skew the first fan-out after a clone.
+apps/api/celerybeat-schedule
+apps/api/celerybeat-schedule-shm
+apps/api/celerybeat-schedule-wal
