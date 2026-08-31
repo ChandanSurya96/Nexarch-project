@@ -1,4 +1,10 @@
-version: "3.9"
+# Local development dependencies — Postgres and Redis only.
+#
+# The API and frontend deliberately run natively rather than in containers
+# (docs/architecture.md, "Environments"): fast iteration matters more locally
+# than container parity, and CI already runs the suite against these same
+# images. So there is no app service here, and adding one would be a
+# regression against a documented choice rather than an improvement.
 
 services:
   postgres:
@@ -7,10 +13,22 @@ services:
       POSTGRES_DB: nexarch
       POSTGRES_USER: nexarch
       POSTGRES_PASSWORD: nexarch
+    # Published to loopback, not 0.0.0.0. The credentials above are
+    # deliberately trivial, and this database is not a scratch fixture: it
+    # holds real user rows and at least one real encrypted broker token
+    # (ADR-044 records reading it back). Docker's default publish reaches
+    # every host on whatever network this machine is joined to, so a café or
+    # hotel network turned `nexarch`/`nexarch` into a remote credential. The
+    # natively-run API connects over localhost either way.
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    # Come back after a reboot or a Docker Desktop restart. Without this the
+    # containers stay down and the next `flask run` fails with
+    # connection-refused, which reads as an application bug rather than as
+    # "your database isn't running".
+    restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U nexarch -d nexarch"]
       interval: 5s
@@ -19,10 +37,15 @@ services:
 
   redis:
     image: redis:7-alpine
+    # Same reasoning as Postgres, and it applies harder here: Redis has no
+    # password at all, and holds refresh-token families (ADR-030) and
+    # rate-limit counters. An unauthenticated Redis reachable from the local
+    # network is both a session-hijack surface and a plausible host foothold.
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     volumes:
       - redis_data:/data
+    restart: unless-stopped
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
